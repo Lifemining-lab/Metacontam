@@ -257,22 +257,6 @@ honest at small *n*.
 
 ## Changelog
 
-### 0.0.4
-
-- **`--max-min-reads` (default 50) bounds the adaptive prevalence search.** When
-  `find_best_threshold()` leaves 500 or more taxa, the search raised `min_reads`
-  by one and tried again, with no upper bound. Every retry re-runs the NetCoMi R
-  script, so on a dataset that never satisfies the condition the run never
-  finished. The walk now stops at `--max-min-reads`, prints the
-  `min-reads -> threshold` trace, and exits (code 3) so the decision is yours.
-- **`--preval-threshold`** — set the threshold directly and skip the search.
-  Unlike `--filtered-matrix` this still runs the filter, just without searching.
-- **A threshold of exactly 0.0 is no longer read as a failure.** The loop tested
-  `if Best_preval:`, and `0.0` is falsy, so a valid threshold of zero was taken
-  as "not found" and pushed `min_reads` up.
-- **Version strings are consistent again.** `metacontam --version` reported
-  0.0.2 while the README and `setup.py` said 0.0.3, and `meta.yaml` said 0.0.2.
-
 ### 0.0.2
 
 - **`--fdr-alpha` (default 0.1)** — Benjamini-Hochberg FDR on the correlation
