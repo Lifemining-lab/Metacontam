@@ -255,32 +255,6 @@ honest at small *n*.
 
 ---
 
-## Changelog
-
-### 0.0.2
-
-- **`--fdr-alpha` (default 0.1)** — Benjamini-Hochberg FDR on the correlation
-  edges, on top of `--min-cor`. Pass `0` for v0.0.1 behaviour.
-- **`--zero-method` / `--zero-dl` / `--pseudocount`** — the zero-replacement
-  step before the CLR is now selectable. The default is unchanged from v0.0.1.
-- **`--filtered-matrix`** — reuse an existing filtered matrix to hold the taxon
-  set fixed across runs.
-- **No more infinite loop when the blacklist is empty.** The adaptive prevalence
-  search used to raise `min_reads` and retry forever if no blacklist taxon
-  survived the filter. Raising `min_reads` can only remove taxa, so it now
-  aborts with an explicit message.
-- **Bracken failures are no longer silently treated as "no species detected".**
-  Each sample is recorded in `Bracken_dir/bracken_status.tsv` as `ok`, `empty`
-  (genuine non-detection), `failed_no_report`, or `failed_bracken`, with a
-  summary printed at the end.
-- **Explicit "not evaluable" handling.** A run with no valid ANI comparison, or
-  with no comparison file at all, used to die with an `IndexError` or
-  `ValueError`. Both are normal outcomes for low-biomass data, so the run now
-  says what is missing and writes an empty `Final_prediction.txt`.
-- **The `min_reads` retry cap was removed.**
-
----
-
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
