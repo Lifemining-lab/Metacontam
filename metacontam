@@ -8,6 +8,14 @@
 #   no blacklist taxon survives; Bracken failures are distinguished from genuine
 #   non-detection; a run with no evaluable ANI comparison reports "not evaluable"
 #   instead of raising; the min_reads retry cap is gone.
+#
+# New in 0.0.4:
+#   --max-min-reads   bounds the adaptive prevalence search (default 50); the
+#                     unbounded walk up min_reads could not finish on a dataset
+#                     that never leaves <500 taxa, because every retry re-runs
+#                     NetCoMi. On exhaustion the run prints the trace and stops.
+#   --preval-threshold  set the threshold directly and skip the search.
+#   a threshold of exactly 0.0 is no longer read as a failure (0.0 is falsy).
 # Run with --fdr-alpha 0 and the default zero handling to reproduce v0.0.1.
 #
 # Always prefer the Metacontam/ package sitting next to this script, so that an
@@ -58,7 +66,7 @@ def _zero_spec_label(args):
 
 def main(argv):
     '''main function'''
-    __version__ = "0.0.2"
+    __version__ = "0.0.4"
     parser = argparse.ArgumentParser(description=f"{'#'*10} \n---    Metacontam v {__version__}    ---\n {'#'*10}", add_help=False)
 
 
@@ -82,6 +90,17 @@ def main(argv):
     optional_args.add_argument("--bracken-report", type=str, help="Bracken report folder ", default=None)
 
     optional_args.add_argument("--min-reads", type=int, help="Minimum kraken reads to call species (optional, default: 2)", default=2)
+    # Every retry of the adaptive search re-runs the NetCoMi R script, so the walk
+    # up min_reads is bounded instead of open-ended.
+    optional_args.add_argument("--max-min-reads", type=int, default=50,
+                               help="Upper bound for the --min-reads walk in the adaptive "
+                                    "prevalence search (optional, default: 50). Each step "
+                                    "re-runs NetCoMi, so the search is capped; raise it to "
+                                    "search further.")
+    optional_args.add_argument("--preval-threshold", type=float, default=None,
+                               help="Use this prevalence threshold and skip the adaptive "
+                                    "search (optional, default: None). Combine with "
+                                    "--min-reads.")
     optional_args.add_argument("--candidate-genome", type=str, help = "candidate contaminant candidate, if provided skipped fetching genome", default=None)
     optional_args.add_argument("--bam-dir", type=str, help = "pre made bam files are inside bam.dir, if provided skipped mapping to candidate fasta", default=None)
     # Network argument
@@ -128,6 +147,8 @@ def main(argv):
     print(f"Numcore: {args.numcore}")
     print(f"Metadata: {args.metadata}")
     print(f"Minimum read count : {args.min_reads}")
+    print(f"Max min-reads for adaptive search : {args.max_min_reads}")
+    print(f"User-set prevalence threshold   : {args.preval_threshold if args.preval_threshold is not None else 'off (adaptive search in use)'}")
 #    print(f"Minimum read prevalence : {args.min_preval}")
     print(f"Minimum correlation coefficient : {args.min_cor}")
     print(f"Edge FDR (BH) alpha             : {args.fdr_alpha if args.fdr_alpha else 'off'}")
@@ -146,6 +167,8 @@ def main(argv):
     metadata =  args.metadata
     DB = args.DB
     min_reads = args.min_reads
+    max_min_reads = args.max_min_reads
+    preval_threshold = args.preval_threshold
     min_cor =  args.min_cor
     fdr_alpha = args.fdr_alpha if args.fdr_alpha and args.fdr_alpha > 0 else None
     zero_spec = _zero_spec(args)
@@ -225,20 +248,55 @@ def main(argv):
         print("\n\n ---------- Skip prevalence search (pre-made matrix) ----------\n")
         print(f"Using: {filtered_matrix_in}")
         Best_preval = None
+    elif preval_threshold is not None:
+        # The user has decided the threshold, so there is nothing to search for.
+        print("\n\n ---------- Prevalence threshold set by user ----------\n")
+        Best_preval = preval_threshold
+        print(f"threshold = {Best_preval}, min-reads = {min_reads}")
     else:
         print("\n\n ---------- Find Best prevalence threshold ----------\n")
         # Raising min_reads and retrying only helps when too many taxa remain.
         # If no blacklist taxon is present at all, retrying changes nothing, so
         # stop immediately.
-        while True:
+        #
+        # Each retry re-runs the NetCoMi R script, which is the slow step, so the
+        # walk up min_reads is bounded by --max-min-reads. On a dataset that never
+        # satisfies the <500-taxa condition the unbounded version never returned.
+        # When the bound is reached the run stops and hands the choice back to the
+        # user rather than guessing.
+        if max_min_reads < min_reads:
+            sys.exit(f"--max-min-reads ({max_min_reads}) is below --min-reads ({min_reads}).")
+
+        start_min_reads = min_reads
+        search_log = []
+        Best_preval = None
+        while min_reads <= max_min_reads:
             try:
                 Best_preval = utils.find_best_threshold( input_df = kraken_matrix, min_reads = min_reads ,blacklist = Blacklist_taxid, Rscript_path= Rscript_path)
             except utils.NoBlacklistTaxaError as e:
                 print(f"\n[ABORT] {e}")
                 sys.exit(2)
-            if Best_preval:
+            search_log.append((min_reads, Best_preval))
+            # A threshold of 0.0 is valid and falsy, so test against None.
+            if Best_preval is not None:
                 break
+            print(f"min-reads {min_reads}: no usable threshold "
+                  f"(searching up to --max-min-reads {max_min_reads})\n")
             min_reads += 1
+
+        if Best_preval is None:
+            min_reads = start_min_reads
+            print("\n" + "=" * 72)
+            print(f"[ABORT] No usable prevalence threshold for min-reads "
+                  f"{start_min_reads}-{max_min_reads}.")
+            print("min-reads -> threshold:")
+            for mr, th in search_log:
+                print(f"  {mr:>5} -> {'none (>=500 taxa remaining, or threshold 1.0)' if th is None else th}")
+            print("\nChoose one and re-run:")
+            print(f"  1) search further   : --max-min-reads {max_min_reads * 2}")
+            print( "  2) set it yourself  : --preval-threshold 0.5 --min-reads 10")
+            print("=" * 72)
+            sys.exit(3)
 
 
 
